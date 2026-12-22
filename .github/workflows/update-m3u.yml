@@ -19,23 +19,13 @@ jobs:
         run: |
           mkdir -p www
           curl -fsSL "https://iptv-org.github.io/iptv/countries/tr.m3u" -o /tmp/tr.m3u || true
-
           if [ -s /tmp/tr.m3u ] && grep -q "#EXTM3U" /tmp/tr.m3u; then
             cp /tmp/tr.m3u www/playlist.m3u
           else
-            cat << 'EOF' > www/playlist.m3u
-#EXTM3U
-#EXTINF:-1,Test HLS Yayini
-https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8
-#EXTINF:-1,Big Buck Bunny (MP4)
-https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4
-EOF
-          fi
-
-      - name: Degisikligi kaydet
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add www/playlist.m3u
-          git diff --cached --quiet || git commit -m "chore: tr playlist.m3u guncellendi"
-          git push
+            printf '%s\n' \
+              '#EXTM3U' \
+              '#EXTINF:-1,Test HLS Yayini' \
+              'https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8' \
+              '#EXTINF:-1,Big Buck Bunny (MP4)' \
+              'https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4' \
+              > www/playlist.m3u
