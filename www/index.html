@@ -2,26 +2,247 @@
 <html lang="tr">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1" />
     <title>Kartal TV</title>
+    <script src="https://cdn.jsdelivr.net/npm/hls.js@latest"></script>
     <style>
+      :root {
+        --bg: #0b0f14;
+        --panel: #141b24;
+        --border: #263241;
+        --text: #f8fafc;
+        --muted: #94a3b8;
+        --accent: #eab308;
+      }
+      * { box-sizing: border-box; }
       body {
         margin: 0;
-        min-height: 100vh;
-        display: grid;
-        place-items: center;
-        background: #0b0f14;
-        color: #fff;
-        font-family: sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        font-family: system-ui, -apple-system, sans-serif;
       }
-      .box { text-align: center; }
-      img { width: 220px; border-radius: 16px; }
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        padding: 12px 14px;
+        background: var(--panel);
+        border-bottom: 1px solid var(--border);
+        position: sticky;
+        top: 0;
+        z-index: 10;
+      }
+      .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+      .brand img { width: 40px; height: 40px; border-radius: 10px; object-fit: cover; }
+      .brand h1 { font-size: 17px; margin: 0; }
+      .status { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 220px; }
+      .wrap { max-width: 900px; margin: 0 auto; padding: 14px; display: grid; gap: 14px; }
+      .player-box { background: #000; border-radius: 14px; overflow: hidden; border: 1px solid var(--border); }
+      video { width: 100%; aspect-ratio: 16 / 9; display: block; background: #000; }
+      .bar { display: flex; gap: 8px; flex-wrap: wrap; padding: 10px; background: var(--panel); border: 1px solid var(--border); border-radius: 12px; }
+      input, textarea {
+        background: var(--bg); color: var(--text); border: 1px solid var(--border);
+        border-radius: 10px; padding: 10px 12px; font-size: 14px;
+      }
+      input { flex: 1; min-width: 180px; }
+      textarea { width: 100%; min-height: 110px; font-family: monospace; font-size: 12px; }
+      button {
+        background: var(--accent); color: #111827; border: 0; border-radius: 10px;
+        padding: 9px 13px; font-weight: 700; cursor: pointer;
+      }
+      button.secondary { background: #1e293b; color: var(--text); border: 1px solid var(--border); }
+      .channels { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+      .ch {
+        background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+        padding: 12px; text-align: left; color: var(--text); font-weight: 600;
+      }
+      .ch.active { border-color: var(--accent); outline: 1px solid var(--accent); }
+      details { background: var(--panel); border: 1px solid var(--border); border-radius: 12px; padding: 12px; }
+      summary { cursor: pointer; font-weight: 700; }
     </style>
   </head>
   <body>
-    <div class="box">
-      <img src="./1797967150534.jpg" alt="Kartal TV" />
-      <h1>Kartal TV</h1>
+    <header>
+      <div class="brand">
+        <img src="./1797967150534.jpg" alt="Kartal TV" />
+        <div>
+          <h1>Kartal TV</h1>
+          <div class="status" id="status">Liste kontrol ediliyor...</div>
+        </div>
+      </div>
+      <button class="secondary" id="syncBtn">Yenile</button>
+    </header>
+
+    <div class="wrap">
+      <div class="player-box">
+        <video id="video" controls playsinline autoplay></video>
+      </div>
+
+      <div class="bar">
+        <input id="urlInput" type="url" placeholder="https://.../yayin.m3u8 veya .mp4" />
+        <button id="playBtn">Oynat</button>
+        <button class="secondary" id="fsBtn">Tam Ekran</button>
+      </div>
+
+      <div class="bar">
+        <input id="searchInput" type="search" placeholder="Kanal ara..." />
+      </div>
+
+      <div class="channels" id="channels"></div>
+
+      <details>
+        <summary>Uzak Liste Kaynagi ve Yerel M3U</summary>
+        <div style="margin-top:10px; display:grid; gap:10px;">
+          <input id="remoteInput" type="url" placeholder="Uzak M3U URL" />
+          <textarea id="m3uArea"></textarea>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button id="saveBtn">Kaydet ve Cek</button>
+            <button class="secondary" id="resetBtn">Varsayilan</button>
+          </div>
+        </div>
+      </details>
     </div>
+
+    <script>
+      const DEFAULT_REMOTE_URL =
+        "https://raw.githubusercontent.com/metinnn0972/kartal-tv-apk/main/www/playlist.m3u";
+      const DEFAULT_M3U = `#EXTM3U
+#EXTINF:-1,Test HLS Yayini
+https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8
+#EXTINF:-1,Big Buck Bunny (MP4)
+https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/BigBuckBunny.mp4`;
+
+      const KEY_M3U = "kartal_tv_m3u_v3";
+      const KEY_REMOTE = "kartal_tv_remote_v3";
+      const KEY_UPDATED = "kartal_tv_updated_v3";
+      const KEY_LAST_URL = "kartal_tv_last_url_v3";
+
+      const video = document.getElementById("video");
+      const statusEl = document.getElementById("status");
+      const urlInput = document.getElementById("urlInput");
+      const searchInput = document.getElementById("searchInput");
+      const remoteInput = document.getElementById("remoteInput");
+      const m3uArea = document.getElementById("m3uArea");
+      const channelsEl = document.getElementById("channels");
+      let hls = null;
+      let allChannels = [];
+
+      const setStatus = (msg) => { statusEl.textContent = msg; };
+
+      function parseM3U(text) {
+        const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+        const list = [];
+        let name = null;
+        for (const line of lines) {
+          if (line.startsWith("#EXTINF:")) name = (line.split(",")[1] || "Kanal").trim();
+          else if (!line.startsWith("#")) {
+            list.push({ name: name || `Kanal ${list.length + 1}`, url: line });
+            name = null;
+          }
+        }
+        return list;
+      }
+
+      function renderChannels(text) {
+        allChannels = parseM3U(text);
+        const q = (searchInput.value || "").trim().toLowerCase();
+        const filtered = q ? allChannels.filter(c => c.name.toLowerCase().includes(q)) : allChannels;
+        const lastUrl = localStorage.getItem(KEY_LAST_URL) || urlInput.value;
+
+        channelsEl.innerHTML = "";
+        filtered.forEach((ch) => {
+          const btn = document.createElement("button");
+          btn.className = "ch" + (ch.url === lastUrl ? " active" : "");
+          btn.textContent = ch.name;
+          btn.onclick = () => playStream(ch.url, ch.name, btn);
+          channelsEl.appendChild(btn);
+        });
+
+        if (!urlInput.value && allChannels[0]) {
+          urlInput.value = lastUrl || allChannels[0].url;
+        }
+      }
+
+      function playStream(url, name = "Yayin", btn = null) {
+        if (!url) return;
+        urlInput.value = url;
+        localStorage.setItem(KEY_LAST_URL, url);
+        document.querySelectorAll(".ch").forEach(el => el.classList.remove("active"));
+        if (btn) btn.classList.add("active");
+        if (hls) { hls.destroy(); hls = null; }
+
+        if (url.toLowerCase().includes(".m3u8") && window.Hls && window.Hls.isSupported()) {
+          hls = new Hls({ enableWorker: true });
+          hls.loadSource(url);
+          hls.attachMedia(video);
+          hls.on(Hls.Events.MANIFEST_PARSED, () => {
+            video.play().catch(() => {});
+            setStatus(`Yayinda: ${name}`);
+          });
+          hls.on(Hls.Events.ERROR, (_, d) => {
+            if (d.fatal) setStatus(`Acilamadi: ${name}`);
+          });
+        } else {
+          video.src = url;
+          video.play().then(() => setStatus(`Yayinda: ${name}`)).catch(() => setStatus(`Yuklendi: ${name}`));
+        }
+      }
+
+      async function fetchRemote(url) {
+        if (!url) return null;
+        const res = await fetch(url, { cache: "no-store" });
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        const text = await res.text();
+        if (!text.includes("#EXTM3U") && !text.includes("http")) throw new Error("Gecersiz M3U");
+        return text;
+      }
+
+      async function syncLists(manual = false) {
+        const remote = (remoteInput.value || "").trim() || DEFAULT_REMOTE_URL;
+        try {
+          const text = await fetchRemote(remote);
+          localStorage.setItem(KEY_M3U, text);
+          const now = new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
+          localStorage.setItem(KEY_UPDATED, now);
+          m3uArea.value = text;
+          renderChannels(text);
+          setStatus(`Guncel (${now})`);
+          return;
+        } catch (_) {}
+
+        const cached = localStorage.getItem(KEY_M3U) || DEFAULT_M3U;
+        m3uArea.value = cached;
+        renderChannels(cached);
+        setStatus(manual ? "Liste alinamadi, onbellek aktif" : "Onbellek aktif");
+      }
+
+      searchInput.oninput = () => renderChannels(m3uArea.value);
+      document.getElementById("syncBtn").onclick = () => syncLists(true);
+      document.getElementById("playBtn").onclick = () => playStream(urlInput.value.trim());
+      document.getElementById("fsBtn").onclick = () => video.requestFullscreen?.().catch(() => {});
+      document.getElementById("saveBtn").onclick = () => {
+        localStorage.setItem(KEY_REMOTE, remoteInput.value.trim());
+        localStorage.setItem(KEY_M3U, m3uArea.value);
+        renderChannels(m3uArea.value);
+        syncLists(true);
+      };
+      document.getElementById("resetBtn").onclick = () => {
+        localStorage.removeItem(KEY_REMOTE);
+        localStorage.removeItem(KEY_M3U);
+        localStorage.removeItem(KEY_LAST_URL);
+        remoteInput.value = DEFAULT_REMOTE_URL;
+        m3uArea.value = DEFAULT_M3U;
+        searchInput.value = "";
+        renderChannels(DEFAULT_M3U);
+        setStatus("Varsayilana donuldu");
+      };
+
+      remoteInput.value = localStorage.getItem(KEY_REMOTE) || DEFAULT_REMOTE_URL;
+      const initial = localStorage.getItem(KEY_M3U) || DEFAULT_M3U;
+      m3uArea.value = initial;
+      renderChannels(initial);
+      syncLists(false);
+    </script>
   </body>
 </html>
