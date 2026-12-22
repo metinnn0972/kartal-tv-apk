@@ -23,11 +23,32 @@ jobs:
           distribution: temurin
           java-version: 17
 
+      - name: ImageMagick kur
+        run: sudo apt-get update && sudo apt-get install -y imagemagick
+
       - name: Paketleri kur ve Capacitor hazirla
         run: |
+          mkdir -p www
+          cp 1797967150534.jpg www/1797967150534.jpg
           npm install --no-audit --no-fund
           npx cap add android
           npx cap sync android
+
+      - name: Android uygulama ikonlarini (mipmap) olustur
+        run: |
+          SRC="1797967150534.jpg"
+          RES="android/app/src/main/res"
+          convert "$SRC" -resize 48x48^   -gravity center -extent 48x48   "$RES/mipmap-mdpi/ic_launcher.png"
+          convert "$SRC" -resize 72x72^   -gravity center -extent 72x72   "$RES/mipmap-hdpi/ic_launcher.png"
+          convert "$SRC" -resize 96x96^   -gravity center -extent 96x96   "$RES/mipmap-xhdpi/ic_launcher.png"
+          convert "$SRC" -resize 144x144^ -gravity center -extent 144x144 "$RES/mipmap-xxhdpi/ic_launcher.png"
+          convert "$SRC" -resize 192x192^ -gravity center -extent 192x192 "$RES/mipmap-xxxhdpi/ic_launcher.png"
+
+          cp "$RES/mipmap-mdpi/ic_launcher.png"    "$RES/mipmap-mdpi/ic_launcher_round.png"
+          cp "$RES/mipmap-hdpi/ic_launcher.png"    "$RES/mipmap-hdpi/ic_launcher_round.png"
+          cp "$RES/mipmap-xhdpi/ic_launcher.png"   "$RES/mipmap-xhdpi/ic_launcher_round.png"
+          cp "$RES/mipmap-xxhdpi/ic_launcher.png"  "$RES/mipmap-xxhdpi/ic_launcher_round.png"
+          cp "$RES/mipmap-xxxhdpi/ic_launcher.png" "$RES/mipmap-xxxhdpi/ic_launcher_round.png"
 
       - name: Debug APK derle
         run: |
